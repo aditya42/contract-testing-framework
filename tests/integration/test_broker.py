@@ -6,11 +6,13 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 import requests
 from pact import Verifier
 
+from contract_framework import broker
 from contract_framework.broker import BROKER, V1, Pair, check_pair, release_plan
 from contract_framework.verification import event_verifier, http_verifier
 
@@ -107,3 +109,16 @@ def test_broker_blocks_removing_email(published: list[Pair], broken_provider_url
         + "\n",
         encoding="utf-8",
     )
+
+
+def test_unverified_provider_blocks_release(
+    published: list[Pair], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Keep this deliberately blocked decision separate from the candidate report.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PROVIDER_VERSION", f"unverified-{uuid4().hex}")
+    assert broker.main() == 1
+    result = json.loads(Path("reports/can-i-deploy.json").read_text(encoding="utf-8"))
+    assert result["deployable"] is False
+    assert len(result["checks"]) == len(published)
+    assert all(check["status"] == "unknown" for check in result["checks"])

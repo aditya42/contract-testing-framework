@@ -2,9 +2,12 @@
 
 import json
 import os
+from dataclasses import asdict
 from html import escape
 from pathlib import Path
 from xml.etree import ElementTree
+
+from contract_framework.broker import release_plan, release_versions
 
 REPORTS = Path("reports")
 STAGES = {
@@ -24,7 +27,13 @@ def evidence(name: str) -> dict:
 
 def stage(name: str, label: str) -> tuple[int, int, str]:
     path = REPORTS / f"{name}.xml"
-    cases = ElementTree.parse(path).findall(".//testcase") if path.exists() else []
+    if not path.exists():
+        return 0, 0, f"<tr><td>{label}</td><td colspan='3'>Missing results</td></tr>"
+    suite = ElementTree.parse(path)
+    properties = {p.get("name"): p.get("value") for p in suite.findall(".//properties/property")}
+    if not release_versions().items() <= properties.items():
+        return 0, 0, f"<tr><td>{label}</td><td colspan='3'>Different build</td></tr>"
+    cases = suite.findall(".//testcase")
     passed = sum(not any(c.tag in {"failure", "error", "skipped"} for c in case) for case in cases)
     duration = sum(float(case.get("time", "0")) for case in cases)
     status = "Passed" if passed and passed == len(cases) else "Blocked" if cases else "Missing"
@@ -45,14 +54,23 @@ def main() -> int:
     control = evidence("negative-control")
     checks = matrix.get("checks", [])
     verified = sum(row["status"] == "verified" for row in checks)
+    expected = [{**asdict(pair), "status": "verified"} for pair in release_plan()]
+    current = release_versions()
     ready = (
         all(n == p and p > 0 for p, n, _ in stages)
         and matrix.get("deployable") is True
-        and verified == len(checks) > 0
+        and matrix.get("versions") == current
+        and checks == expected
+        and control.get("version") == current["provider"] + "-missing-email"
         and control.get("status") == "incompatible"
     )
     verdict = "Compatible" if ready else "Blocked"
-    build = escape(os.getenv("BUILD_VERSION", "local"))
+    build = escape(current["build"])
+    note = (
+        "The final row checks the archived v1 account client against the candidate provider."
+        if ready
+        else "Review failed, missing or stale evidence before releasing this build."
+    )
     rows = "".join(
         f"<tr><td>{escape(r['consumer'])}<code>{escape(r['consumer_version'])}</code></td>"
         f"<td>{escape(r['provider'])}<code>{escape(r['provider_version'])}</code></td>"
@@ -88,9 +106,9 @@ th:first-child{{width:40%}}code{{font-size:10px}}}}
 <section><h2>Deployment compatibility</h2>
 <table><thead><tr><th>Consumer</th><th>Provider</th><th>Decision</th></tr></thead>
 <tbody>{rows}</tbody></table>
-<p>The final row checks the archived v1 account client against the candidate provider.</p>
+<p>{note}</p>
 </section><section><h2>Breaking change control</h2>
-<p>Broker decision for the provider with email removed <strong>{status}</strong></p>
+<p>The Broker marked the provider missing <em>email</em> as <strong>{status}</strong>.</p>
 <code>{reason}</code></section>
 <section><h2>Test results</h2><p>Expand a stage to see the checks it ran.</p>
 <table><thead><tr><th>Stage</th><th>Passed</th><th>Time</th><th>Result</th></tr></thead>

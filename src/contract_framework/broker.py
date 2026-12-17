@@ -26,10 +26,16 @@ class Pair:
                 raise ValueError(f"Expected an explicit build version, got {version!r}")
 
 
-def release_plan() -> list[Pair]:
+def release_versions() -> dict[str, str]:
     build = os.getenv("BUILD_VERSION") or os.getenv("GITHUB_SHA", "")
     consumer = os.getenv("CONSUMER_VERSION", build)
     provider = os.getenv("PROVIDER_VERSION", build)
+    return {"build": build, "consumer": consumer, "provider": provider}
+
+
+def release_plan() -> list[Pair]:
+    versions = release_versions()
+    consumer, provider = versions["consumer"], versions["provider"]
     return [
         Pair("user-consumer", consumer, "user-provider", provider),
         Pair("directory-consumer", consumer, "user-provider", provider),
@@ -92,7 +98,9 @@ def main() -> int:
             status = "unknown"
         rows.append({**asdict(pair), "status": status})
     allowed = bool(rows) and all(row["status"] == "verified" for row in rows)
-    summary = json.dumps({"deployable": allowed, "checks": rows}, indent=2)
+    summary = json.dumps(
+        {"versions": release_versions(), "deployable": allowed, "checks": rows}, indent=2
+    )
     print(summary)
     report.write_text(summary + "\n", encoding="utf-8")
     return 0 if allowed else 1

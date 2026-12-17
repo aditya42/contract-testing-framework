@@ -58,17 +58,17 @@ flowchart TD
 1. Consumers exercise real client code against Pact mocks and an asynchronous message handler. Contracts are regenerated in `pacts/`. The archived v1 contract lives outside the generated directory.
 2. [Provider verification](src/contract_framework/verification.py) sets up deterministic states for existing and missing users and creation. The event verifier calls the same serializer used by Kafka.
 3. The [Broker suite](tests/integration/test_broker.py) publishes each consumer version, selects it by its own build tag and publishes results for the provider version. The intentionally broken variant uses a separate version ending in `-missing-email`.
-4. The [deployment check](src/contract_framework/broker.py) queries the Broker matrix for the four exact version pairs. Each needs one matching successful verification and a positive Broker decision. A missing, stale, ambiguous or failed result blocks the command.
+4. The [deployment check](src/contract_framework/broker.py) queries the Broker matrix for the four exact version pairs. Each needs one matching successful verification and a positive Broker decision. A missing, stale, ambiguous or failed result blocks the command. A live Broker test also checks that an unverified provider version cannot pass.
 5. The [Kafka test](tests/integration/test_kafka.py) creates a unique topic, waits for delivery acknowledgment, consumes the record and checks the partition, offset, key, headers and payload. It deletes the topic on exit. This exercises real transport separately from Pact message matching.
 
 ## Reproduce a version decision
 
-CI uses the commit SHA. Local builds default to `local-<short SHA>`. Use fresh version IDs when testing changed code in a working tree against a running Broker. Consumer and provider versions can advance independently.
+Each JUnit file records the build and both participant versions. The report blocks the release if these differ across stages. CI uses the commit SHA. Local builds default to `local-<short SHA>`. Use fresh version IDs when testing changed code in a working tree against a running Broker. Consumer and provider versions can advance independently.
 
 ```bash
+export CONSUMER_VERSION=client-2 PROVIDER_VERSION=service-7
 make contract-test
 make services-up
-export CONSUMER_VERSION=client-2 PROVIDER_VERSION=service-7
 make integration-test
 make report
 

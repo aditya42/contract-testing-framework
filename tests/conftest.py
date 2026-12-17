@@ -11,9 +11,17 @@ import pytest
 import uvicorn
 from fastapi import FastAPI
 
+from contract_framework.broker import release_versions
 from contract_framework.provider.app import app, get_user
 
 os.environ["PACT_DO_NOT_TRACK"] = "true"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def record_versions(record_testsuite_property) -> None:
+    """Stamp each stage so a local report cannot mix evidence from different builds."""
+    for name, version in release_versions().items():
+        record_testsuite_property(name, version)
 
 
 @contextmanager

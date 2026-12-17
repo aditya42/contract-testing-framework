@@ -1,4 +1,4 @@
-"""Consumer contract fixtures."""
+"""Consumer fixtures generate only the current run's contracts."""
 
 import shutil
 from collections.abc import Generator
@@ -7,21 +7,31 @@ from pathlib import Path
 import pytest
 from pact import Pact
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-PACT_DIR = PROJECT_ROOT / "pacts"
+PACT_DIR = Path(__file__).resolve().parents[2] / "pacts"
 
 
 @pytest.fixture(scope="session", autouse=True)
-def clean_old_contracts() -> Generator[None, None, None]:
-    """Prevent stale interactions from leaking into the current build."""
+def clean_old_contracts() -> None:
     shutil.rmtree(PACT_DIR, ignore_errors=True)
-    PACT_DIR.mkdir(parents=True, exist_ok=True)
-    yield
+    PACT_DIR.mkdir(parents=True)
+
+
+def contract(consumer: str, provider: str) -> Generator[Pact, None, None]:
+    pact = Pact(consumer, provider).with_specification("V4")
+    yield pact
+    pact.write_file(PACT_DIR)
 
 
 @pytest.fixture
 def user_pact() -> Generator[Pact, None, None]:
-    """Create one isolated Pact interaction and merge it into the Pact file."""
-    pact = Pact("user-consumer", "user-provider").with_specification("V4")
-    yield pact
-    pact.write_file(PACT_DIR)
+    yield from contract("user-consumer", "user-provider")
+
+
+@pytest.fixture
+def directory_pact() -> Generator[Pact, None, None]:
+    yield from contract("directory-consumer", "user-provider")
+
+
+@pytest.fixture
+def welcome_pact() -> Generator[Pact, None, None]:
+    yield from contract("welcome-consumer", "registration-events")

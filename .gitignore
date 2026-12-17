@@ -5,6 +5,10 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
-reports/*.html
-pacts/*.json
+reports/
+pacts/
 .DS_Store
+
+*.egg-info/
+build/
+dist/

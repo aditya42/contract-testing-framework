@@ -13,37 +13,51 @@ permissions:
 jobs:
   contract-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      PACT_DO_NOT_TRACK: "true"
+      BUILD_VERSION: ${{ github.sha }}
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
-
-      - name: Run consumer and provider contract tests
-        env:
-          PACT_DO_NOT_TRACK: "1"
+      - name: Install Python dependencies
+        run: make install
+      - name: Verify HTTP, messages and the v1 baseline
         run: make contract-test
-
-      - name: Upload Pact contracts and reports
+      - name: Start ephemeral PostgreSQL, Pact Broker and Kafka
+        id: services
+        run: make services-up
+      - name: Publish pacts and verify candidate and incompatible provider versions
+        run: make broker-test
+      - name: Exercise the Kafka transport
+        if: "!cancelled() && steps.services.outcome == 'success'"
+        run: make kafka-test
+      - name: Check deployment compatibility for every version pair
+        if: "!cancelled() && steps.services.outcome == 'success'"
+        run: make can-i-deploy
+      - name: Summarize release evidence
+        if: always()
+        run: make report
+      - name: Collect service diagnostics on failure
+        if: failure() && steps.services.outcome != 'skipped'
+        run: docker compose logs --tail=80
+      - name: Upload contracts and test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: contract-test-artifacts
           path: |
             pacts/
+            contracts/v1/
             reports/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
+      - name: Remove temporary services and their data
+        if: always() && steps.services.outcome != 'skipped'
+        run: make services-down

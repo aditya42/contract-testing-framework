@@ -5,7 +5,7 @@ from pydantic import BaseModel, EmailStr
 
 from contract_framework.provider import repository
 
-app = FastAPI(title="User Provider", version="1.0.0")
+app = FastAPI(title="User Provider", version="1.1.0")
 
 
 class CreateUserRequest(BaseModel):
@@ -18,6 +18,7 @@ class UserResponse(BaseModel):
     name: str
     email: EmailStr
     created_on: str
+    active: bool = True
 
 
 @app.get("/health", status_code=status.HTTP_200_OK)

@@ -1,0 +1,190 @@
+{
+  "consumer": {
+    "name": "user-consumer"
+  },
+  "interactions": [
+    {
+      "description": "a request for a missing user",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "user does not exist",
+          "params": {
+            "id": 999
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/users/999"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "detail": "User not found"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "status": 404
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "a request for an existing user",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "user exists",
+          "params": {
+            "email": "alice@example.com",
+            "id": 123,
+            "name": "Alice"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/users/123"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "created_on": "2026-01-15T10:30:00+00:00",
+            "email": "alice@example.com",
+            "id": 123,
+            "name": "Alice"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.created_on": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.email": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[^@]+@[^@]+\\.[^@]+$"
+                }
+              ]
+            },
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "a request to create a user",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "provider accepts user creation"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "email": "bob@example.com",
+            "name": "Bob"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/users"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "created_on": "2026-01-15T10:30:00+00:00",
+            "email": "bob@example.com",
+            "id": 456,
+            "name": "Bob"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.created_on": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
+      },
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pactRust": {
+      "ffi": "0.5.14",
+      "models": "1.3.18"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "user-provider"
+  }
+}

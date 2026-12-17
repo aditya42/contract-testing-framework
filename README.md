@@ -1,93 +1,101 @@
-# Python Contract Testing Framework
+# Consumer-driven contract testing framework
 
-Consumer-driven contract testing framework built with **Pact V4**, **pytest**, and **FastAPI**.
+[![Contract Tests](https://github.com/aditya42/contract-testing-framework/actions/workflows/contract-tests.yml/badge.svg)](https://github.com/aditya42/contract-testing-framework/actions/workflows/contract-tests.yml)
 
-## What it validates
+Can the account service add an `active` flag and still serve the previous release? Can the registration publisher change `userId` to a string? This project answers both questions with **Pact V4**, **FastAPI**, **pytest**, a PostgreSQL-backed **Pact Broker** and a real **Apache Kafka** node.
 
-The consumer defines the smallest API contract it depends on. Pact starts a mock provider, verifies the real consumer client, and writes a JSON contract. Provider verification then replays every interaction against the running FastAPI service and fails if the implementation is incompatible.
+## Release checks
 
-Included cases:
+| Consumer | Provider | Required behavior |
+| --- | --- | --- |
+| `user-consumer` | `user-provider` | Read and create users, parse timestamps and handle a missing user |
+| `directory-consumer` | `user-provider` | Read a user's ID, name and boolean account status |
+| `welcome-consumer` | `registration-events` | Parse a JSON registration with an integer user ID, email, schema version and event headers |
+| [Original account client](contracts/v1/user-consumer-user-provider.json) | `user-provider` | Keep the three interactions from [commit e11247e](https://github.com/aditya42/contract-testing-framework/commit/e11247e81d11942094d8115f516f5bb9198800e1) working |
 
-1. `GET /users/123` returns an existing user with the required field types.
-2. `GET /users/999` returns the expected `404` error contract.
-3. `POST /users` accepts the required request body and returns `201` with a compatible user response.
-4. Direct provider smoke tests cover health, not-found behavior, and creation.
+The new account status is an additive change. The older client accepts the additional field. A test-only provider removes `email` and must produce a Pact body mismatch and a failed Broker verification under a separate version. A second negative test changes the event's `userId` to text and checks the specific mismatch path.
 
-## Project structure
+## Run locally
 
-```text
-contract-testing-framework/
-├── .github/workflows/contract-tests.yml
-├── pacts/                              # generated Pact JSON contracts
-├── reports/                            # generated pytest HTML reports
-├── src/contract_framework/
-│   ├── consumer/client.py              # real consumer HTTP client
-│   └── provider/
-│       ├── app.py                      # sample FastAPI provider
-│       └── repository.py               # deterministic test data store
-├── tests/
-│   ├── consumer/
-│   │   ├── conftest.py
-│   │   └── test_user_consumer_contract.py
-│   └── provider/
-│       ├── conftest.py
-│       ├── test_provider_api.py
-│       └── test_user_provider_contract.py
-├── Makefile
-└── pyproject.toml
-```
-
-## Local setup
+Use Python 3.11 or newer, Git and Make. The full integration run also needs Docker Compose v2. CI runs Python 3.13.
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate       # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 make install
-```
-
-Run the entire quality gate:
-
-```bash
 make contract-test
 ```
 
-The sequence is intentional:
+This runs lint, unit tests, consumer tests, direct API checks, provider verification and both breaking-change tests. All HTTP servers use loopback and dynamically assigned ports. Pact analytics are disabled in the test configuration.
 
-```text
-consumer tests -> generate Pact JSON -> provider smoke tests -> provider verification
-```
-
-Run stages separately:
+Run the full release check and inspect the results before removing the disposable services.
 
 ```bash
-make consumer
-make provider-api
-make provider
+make quality-gate
+# Open reports/contract-quality-report.html and http://127.0.0.1:9292
+make services-down
 ```
 
-## Expected result
+Compose binds the Broker to loopback port 9292 and Kafka to loopback port 9092. PostgreSQL stays on the Compose network. `make services-down` removes this Compose project's temporary volumes and Broker history. The reports remain on disk. If a check fails, inspect `docker compose logs` before cleanup.
 
-```text
-3 consumer contract tests passed
-3 provider API tests passed
-1 provider verification test passed
+## How a change reaches the gate
+
+```mermaid
+flowchart TD
+    A[Consumer tests] --> B[HTTP and message pacts]
+    B --> C[Pact Broker]
+    D[Archived v1 pact] --> C
+    C --> E[FastAPI verification]
+    C --> F[Message verification]
+    E --> G[Broker verification results]
+    F --> G
+    G --> H[Exact version checks]
+    H --> I[Release report]
+    J[Kafka round trip] --> I
+    K[Breaking change controls] --> I
 ```
 
-The generated contract is written to:
+1. Consumers exercise real client code against Pact mocks and an asynchronous message handler. Contracts are regenerated in `pacts/`. The archived v1 contract lives outside the generated directory.
+2. [Provider verification](src/contract_framework/verification.py) sets up deterministic states for existing and missing users and creation. The event verifier calls the same serializer used by Kafka.
+3. The [Broker suite](tests/integration/test_broker.py) publishes each consumer version, selects it by its own build tag and publishes results for the provider version. The intentionally broken variant uses a separate version ending in `-missing-email`.
+4. The [deployment check](src/contract_framework/broker.py) queries the Broker matrix for the four exact version pairs. Each needs one matching successful verification and a positive Broker decision. A missing, stale, ambiguous or failed result blocks the command.
+5. The [Kafka test](tests/integration/test_kafka.py) creates a unique topic, waits for delivery acknowledgment, consumes the record and checks the partition, offset, key, headers and payload. It deletes the topic on exit. This exercises real transport separately from Pact message matching.
 
-```text
-pacts/user-consumer-user-provider.json
+## Reproduce a version decision
+
+CI uses the commit SHA. Local builds default to `local-<short SHA>`. Use fresh version IDs when testing changed code in a working tree against a running Broker. Consumer and provider versions can advance independently.
+
+```bash
+make contract-test
+make services-up
+export CONSUMER_VERSION=client-2 PROVIDER_VERSION=service-7
+make integration-test
+make report
+
+# Read-only query of the current versions
+make can-i-deploy
+
+# Expected nonzero exit for the deliberately incompatible provider
+PROVIDER_VERSION=service-7-missing-email make can-i-deploy
+
+# Restore the candidate's report and remove the lab
+make can-i-deploy
+make report
+make services-down
 ```
 
-HTML reports are written under `reports/`.
+`make can-i-deploy` writes `reports/can-i-deploy.json` and returns zero only when every required pair is verified. `PACT_BROKER_BASE_URL` defaults to `http://127.0.0.1:9292`. The publishing suite is restricted to a local test Broker. `KAFKA_BOOTSTRAP_SERVERS` defaults to `127.0.0.1:9092`. Use a disposable Kafka cluster that allows topic creation and deletion.
 
-## Adding another endpoint
+## CI evidence
 
-1. Add the endpoint call to the production consumer client.
-2. Add one consumer interaction using `upon_receiving`, `given`, `with_request`, and `will_respond_with`.
-3. Add or reuse a provider-state handler so verification data is deterministic.
-4. Run `make contract-test` and commit the application change, not the generated local reports.
+[GitHub Actions](.github/workflows/contract-tests.yml) runs on pushes and pull requests to `main` and can be started manually. Each run uses new services, checks compatibility and uploads `contract-test-artifacts` for 14 days. This workflow evaluates releases without deploying any application.
 
-## Production extension with Pact Broker or PactFlow
+| Evidence | What to inspect |
+| --- | --- |
+| `reports/contract-quality-report.html` | Standalone release summary, versions and expandable test results |
+| `reports/can-i-deploy.json` | Machine-readable release decision |
+| `reports/negative-control.json` | The deliberately rejected provider and mismatch reason |
+| `reports/*.xml` and per-stage HTML | JUnit results and individual failure details |
+| `pacts/` and `contracts/v1/` | Current contracts and the preserved account consumer contract |
 
-For multiple repositories, publish consumer contracts to a Pact Broker and let provider pipelines fetch and verify them. Add `can-i-deploy` before deployment to prevent releasing incompatible consumer/provider versions. Keep broker credentials in GitHub Actions secrets rather than source control.
+For a new interaction, add a consumer test, define any provider state in the verifier and rerun `make contract-test`. For a new participant pair, also extend `release_plan()` and the Broker verification suite. Keep released fixtures immutable and add a new versioned directory when another supported client needs to be preserved.

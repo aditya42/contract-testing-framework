@@ -12,7 +12,10 @@ def test_get_existing_user_contract(user_pact: Pact) -> None:
         "id": match.int(123),
         "name": match.str("Alice"),
         "email": match.regex("alice@example.com", regex=r"^[^@]+@[^@]+\.[^@]+$"),
-        "created_on": match.str("2026-01-15T10:30:00+00:00"),
+        "created_on": match.regex(
+            "2026-01-15T10:30:00+00:00",
+            regex=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$",
+        ),
     }
 
     (
@@ -54,7 +57,10 @@ def test_create_user_contract(user_pact: Pact) -> None:
         "id": match.int(456),
         "name": "Bob",
         "email": "bob@example.com",
-        "created_on": match.str("2026-01-15T10:30:00+00:00"),
+        "created_on": match.regex(
+            "2026-01-15T10:30:00+00:00",
+            regex=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$",
+        ),
     }
 
     (
